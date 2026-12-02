@@ -2,17 +2,11 @@
 
 {% block content %}
 <div class="container py-4">
-    <div class="d-flex justify-content-between align-items-center mb-4">
-        <div>
-            <h2 class="mb-1">Заявки на закупку</h2>
-            <p class="text-secondary mb-0">Загрузка сводных спецификаций ПКИ и автоматическая разбивка по профилям</p>
-        </div>
-        <a href="/admin/procurement/purchaserequest/add/" class="btn btn-outline-info">
-            + Создать вручную
-        </a>
+    <div class="mb-4">
+        <h2 class="mb-1">Заказы</h2>
+        <p class="text-secondary mb-0">Сформированные заказы на закупку по категориям</p>
     </div>
 
-    <!-- Сообщения об успехе или ошибке при загрузке файла -->
     {% if messages %}
         {% for message in messages %}
             <div class="alert alert-{% if message.tags == 'error' %}danger{% else %}{{ message.tags }}{% endif %} alert-dismissible fade show" role="alert">
@@ -21,6 +15,13 @@
             </div>
         {% endfor %}
     {% endif %}
+
+    <!-- Список сформированных заказов -->
+    <div class="card bg-dark border-secondary">
+        <div class="card-header border-secondary d-flex justify-content-between align-items-center">
+            <span class="fw-semibold">Сформированные заказы (<span id="orders-count">{{ requests.count }}</span>)</span>
+        </div>
+
 
     <!-- Карточка загрузки спецификации -->
     <div class="card bg-dark border-info mb-4 shadow-sm">
