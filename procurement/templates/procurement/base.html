@@ -26,6 +26,7 @@
             </button>
 
             <div class="collapse navbar-collapse" id="mainNavbar">
+                {% if user.is_authenticated %}
                 <ul class="navbar-nav me-auto mb-2 mb-lg-0">
                     <li class="nav-item">
                         <a class="nav-link {% if request.resolver_match.url_name == 'index' %}active fw-semibold{% endif %}" 
@@ -59,11 +60,28 @@
                         </a>
                     </li>
                 </ul>
+                {% endif %}
+                <div class="d-flex align-items-center gap-2 ms-auto">
+                    {% if user.is_authenticated %}
+                        <span class="text-light small me-2">
+                            {% bs_icon 'person-circle' size='1.1em' %} {{ user.username }}
+                        </span>
+                        {% if user.is_superuser and user.username == 'Mikhail' %}
+                            <a href="/admin/" class="btn btn-outline-secondary btn-sm">Админка</a>
+                        {% endif %}
 
-                <div class="d-flex">
-                    <a href="/admin/" class="btn btn-outline-secondary btn-sm">
-                        {% bs_icon 'gear' %} Админ-панель
-                    </a>
+                        <form method="post" action="{% url 'procurement:logout' %}" class="d-inline">
+                            {% csrf_token %}
+                            <button type="submit" class="btn btn-outline-danger btn-sm">Выйти</button>
+                        </form>
+                    {% else %}
+                        <a href="{% url 'procurement:login' %}" class="btn btn-outline-info btn-sm px-3">
+                            Войти
+                        </a>
+                        <a href="{% url 'procurement:register' %}" class="btn btn-info text-dark fw-semibold btn-sm px-3">
+                            Регистрация
+                        </a>
+                    {% endif %}
                 </div>
             </div>
         </div>

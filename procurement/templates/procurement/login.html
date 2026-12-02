@@ -1,0 +1,24 @@
+{% extends 'procurement/base.html' %}
+{% load django_bootstrap5 %}
+
+{% block title %}Вход — {% endblock %}
+
+{% block content %}
+<div class="container py-5" style="max-width: 450px;">
+    <div class="card bg-dark border-secondary shadow">
+        <div class="card-body p-4">
+            <h4 class="card-title text-center text-info mb-4">Вход в систему</h4>
+            <form method="post">
+                {% csrf_token %}
+                {% bootstrap_form form %}
+                <button type="submit" class="btn btn-info text-dark fw-semibold w-100 mt-2">
+                    Войти
+                </button>
+            </form>
+            <div class="text-center mt-3 small text-secondary">
+                Нет аккаунта? <a href="{% url 'procurement:register' %}" class="text-info">Зарегистрироваться</a>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
