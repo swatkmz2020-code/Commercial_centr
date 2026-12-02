@@ -15,6 +15,23 @@
     <h2 class="text-light mb-1">Все товары (Номенклатура МТР)</h2>
     <p class="text-secondary mb-4">Нажмите на наименование позиции, чтобы открыть описание и поставщика</p>
 
+
+        <!-- Массовая загрузка списка из Excel / CSV -->
+    <div class="card bg-dark border-info mb-3">
+        <div class="card-body py-3">
+            <form method="post" enctype="multipart/form-data" class="d-flex align-items-center gap-3">
+                {% csrf_token %}
+                <span class="text-info fw-semibold text-nowrap">Загрузить списком:</span>
+                <div class="flex-grow-1">
+                    <input type="file" name="products_file" class="form-control form-control-sm bg-dark text-light border-secondary" accept=".xls,.xlsx,.csv" required>
+                </div>
+                <button type="submit" class="btn btn-info btn-sm text-dark fw-semibold px-3 text-nowrap">
+                    Загрузить файл
+                </button>
+            </form>
+        </div>
+    </div>
+
     <!-- Поиск и кнопка перехода на страницу добавления товара -->
     <div class="d-flex gap-2 mb-4">
         <form method="get" class="d-flex gap-2 flex-grow-1">

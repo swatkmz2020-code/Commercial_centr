@@ -302,20 +302,158 @@ def price_analysis(request):
 
 @login_required
 def product_list(request):
+    if request.method == "POST" and request.FILES.get("products_file"):
+        _import_products_from_file(request.FILES["products_file"])
+        return redirect("procurement:product_list")
+
     query = request.GET.get("q", "").strip()
-    products = Product.objects.select_related("contractor").all()
+    products = Product.objects.only("id", "name", "unit", "category").all()
     if query:
         products = products.filter(name__icontains=query)
+
     return render(request, "procurement/products.html", {
         "products": products,
         "query": query,
     })
 
 
+
+def _import_products_from_file(uploaded_file):
+    """
+    Массовый импорт позиций в справочник Product из Excel (.xlsx, .xls) или CSV.
+    Записывает только название товара (name) и ед. измерения (unit).
+    Уже существующие в базе позиции пропускаются.
+    """
+    filename = uploaded_file.name.lower()
+    rows = []
+
+    if filename.endswith('.xlsx'):
+        wb = openpyxl.load_workbook(uploaded_file, data_only=True)
+        for sheet in wb.worksheets:
+            sheet_rows = list(sheet.iter_rows(values_only=True))
+            if any(sheet_rows):
+                rows = sheet_rows
+                break
+    elif filename.endswith('.xls'):
+        wb = xlrd.open_workbook(file_contents=uploaded_file.read())
+        for s_idx in range(wb.nsheets):
+            sheet = wb.sheet_by_index(s_idx)
+            if sheet.nrows > 0:
+                rows = [sheet.row_values(r) for r in range(sheet.nrows)]
+                break
+    elif filename.endswith('.csv'):
+        raw_bytes = uploaded_file.read()
+        try:
+            decoded = raw_bytes.decode('utf-8-sig')
+        except UnicodeDecodeError:
+            decoded = raw_bytes.decode('cp1251')
+        delimiter = ';' if ';' in decoded[:500] else ','
+        rows = list(csv.reader(io.StringIO(decoded), delimiter=delimiter))
+    else:
+        messages.error(request, "Поддерживаются только файлы Excel (.xlsx, .xls) или CSV.")
+        return
+
+    if not rows:
+        messages.warning(request, "Загруженный файл пуст.")
+        return
+
+    # 1. Пробуем разобрать файл тем же парсером, что используется для заказов
+    parsed_spec = parse_specification_rows(rows)
+    extracted_items = []
+
+    if any(parsed_spec.values()):
+        for items in parsed_spec.values():
+            for item in items:
+                extracted_items.append({
+                    'name': item['name'],
+                    'unit': item.get('unit') or 'шт',
+                })
+    else:
+        # 2. Резервный разбор для простых списков (где нет колонки «Количество»)
+        name_idx = 0
+        unit_idx = None
+        start_idx = 0
+
+        for idx, row in enumerate(rows[:15]):
+            if not row:
+                continue
+            cells = [str(c or '').strip().lower() for c in row]
+            for c_i, val in enumerate(cells):
+                if any(k in val for k in ('наименован', 'номенклатур', 'товар', 'материал')):
+                    name_idx = c_i
+                    start_idx = idx + 1
+                elif any(k in val for k in ('ед.', 'ед ', 'единиц')):
+                    unit_idx = c_i
+            if start_idx > 0:
+                break
+
+        stop_words = {'№', 'п/п', 'наименование', 'номенклатура', 'товар', 'итого', 'всего'}
+        for row in rows[start_idx:]:
+            if not row or name_idx >= len(row):
+                continue
+            name = re.sub(r'\s+', ' ', str(row[name_idx] or '')).strip()
+            if not name or len(name) < 2 or name.lower().rstrip('.:') in stop_words:
+                continue
+            try:
+                float(name.replace(',', '.'))
+                continue
+            except ValueError:
+                pass
+
+            unit = 'шт'
+            if unit_idx is not None and unit_idx < len(row) and row[unit_idx]:
+                raw_u = str(row[unit_idx]).strip()
+                if len(raw_u) <= 15:
+                    unit = raw_u
+
+            extracted_items.append({
+                'name': name,
+                'unit': unit,
+            })
+
+    if not extracted_items:
+        messages.warning(request, "Не удалось найти товарные позиции в файле.")
+        return
+
+    # Загружаем уже существующие названия из базы (в нижнем регистре), чтобы не создавать дубли
+    existing_names = {
+        re.sub(r'\s+', ' ', n).strip().lower()
+        for n in Product.objects.values_list('name', flat=True)
+    }
+
+    new_products = []
+    skipped_count = 0
+
+    for item in extracted_items:
+        norm_name = re.sub(r'\s+', ' ', item['name']).strip()
+        key = norm_name.lower()
+
+        if key in existing_names:
+            skipped_count += 1
+            continue
+
+        existing_names.add(key)
+        new_products.append(
+            Product(
+                name=norm_name[:255],
+                unit=(item['unit'] or 'шт')[:30],
+            )
+        )
+
+    if new_products:
+        Product.objects.bulk_create(new_products)
+
+
 @login_required
 def product_create(request):
     contractors = Contractor.objects.all().order_by("name")
     if request.method == "POST":
+        if request.FILES.get("products_file"):
+            try:
+                _import_products_from_file(request, request.FILES["products_file"])
+            except Exception as e:
+                messages.error(request, f"Ошибка при обработке файла: {e}")
+            return redirect("procurement:product_list")
         name = request.POST.get("name", "").strip()
         unit = request.POST.get("unit", "шт").strip() or "шт"
         category = request.POST.get("category", "").strip()
