@@ -3,11 +3,11 @@ import io
 import os
 import re
 import uuid
-from datetime import timedelta
-from decimal import Decimal, InvalidOperation
-
 import openpyxl
 import xlrd
+
+from datetime import timedelta
+from decimal import Decimal, InvalidOperation
 from django.contrib import messages
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -16,6 +16,7 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from django.contrib.auth import login, logout
 from django.contrib.auth.forms import AuthenticationForm, UserCreationForm
 from django.contrib.auth.decorators import login_required
+from django.core.paginator import Paginator
 
 
 
@@ -307,12 +308,15 @@ def product_list(request):
         return redirect("procurement:product_list")
 
     query = request.GET.get("q", "").strip()
-    products = Product.objects.only("id", "name", "unit", "category").all()
+    products_qs = Product.objects.only("id", "name", "unit", "category").order_by("name")
     if query:
-        products = products.filter(name__icontains=query)
+        products_qs = products_qs.filter(name__icontains=query)
+
+    paginator = Paginator(products_qs, 50)
+    page_obj = paginator.get_page(request.GET.get("page"))
 
     return render(request, "procurement/products.html", {
-        "products": products,
+        "products": page_obj,
         "query": query,
     })
 

@@ -100,5 +100,38 @@
     </footer>
 
     {% bootstrap_javascript %}
+
+    <!-- Кнопка возврата в начало страницы -->
+    <button type="button"
+            id="scrollTopBtn"
+            class="btn btn-dark border-info text-info fw-semibold shadow-lg position-fixed d-none align-items-center gap-2 px-3 py-2 rounded-3"
+            style="bottom: 24px; left: 24px; z-index: 1050; backdrop-filter: blur(6px); background-color: rgba(18, 22, 26, 0.92);"
+            title="Вернуться в начало страницы"
+            aria-label="В начало">
+        {% bs_icon 'arrow-up-short' size='1.3em' %}
+        <span>В начало</span>
+    </button>
+
+    <script>
+    document.addEventListener('DOMContentLoaded', function () {
+        const scrollBtn = document.getElementById('scrollTopBtn');
+        if (!scrollBtn) return;
+
+        window.addEventListener('scroll', function () {
+            if (window.scrollY > 250) {
+                scrollBtn.classList.remove('d-none');
+                scrollBtn.classList.add('d-inline-flex');
+            } else {
+                scrollBtn.classList.add('d-none');
+                scrollBtn.classList.remove('d-inline-flex');
+            }
+        });
+
+        scrollBtn.addEventListener('click', function () {
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        });
+    });
+    </script>
+
 </body>
 </html>
