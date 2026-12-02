@@ -161,4 +161,34 @@ class BrowserProductSearch(models.Model):
         return f"{self.query_text} — {self.seller_name or self.source_url}"
 
 
+class Product(models.Model):
+    name = models.CharField(max_length=255, unique=True, verbose_name="Наименование")
+    unit = models.CharField(max_length=30, default="шт", verbose_name="Ед. изм.")
+    category = models.CharField(max_length=100, blank=True, verbose_name="Категория")
+    description = models.TextField(blank=True, verbose_name="Описание")
+    last_purchase_price = models.DecimalField(
+        max_digits=12, decimal_places=2, null=True, blank=True, verbose_name="Цена последней закупки"
+    )
+    manufacturer = models.CharField(max_length=255, blank=True, verbose_name="Производитель")
+    country = models.CharField(max_length=100, blank=True, verbose_name="Страна")
+    contractor = models.ForeignKey(
+        Contractor,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="products",
+        verbose_name="Поставщик",
+    )
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name="Дата добавления")
+
+    class Meta:
+        verbose_name = "Товар"
+        verbose_name_plural = "Товары"
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+
+
 
