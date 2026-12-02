@@ -1,9 +1,124 @@
-from django.shortcuts import render
-from .models import PurchaseRequest, Contractor, CommercialProposal, PriceAnalysis
+import csv
+import io
+import os
+import re
+import uuid
+from datetime import timedelta
+from decimal import Decimal, InvalidOperation
+
+import openpyxl
+import xlrd
+from django.contrib import messages
+from django.http import HttpResponse, JsonResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+
+from .models import (
+    CommercialProposal,
+    Contractor,
+    PriceAnalysis,
+    Product,
+    PurchaseRequest,
+)
+from .services import CATEGORY_LABELS, parse_specification_rows
+
+
+def _process_uploaded_spec(request, uploaded_file):
+    """Общая логика разбора спецификации и создания заявок по категориям."""
+    try:
+        filename = uploaded_file.name.lower()
+        categorized_data = {}
+
+        if filename.endswith('.xlsx'):
+            wb = openpyxl.load_workbook(uploaded_file, data_only=True)
+            for sheet in wb.worksheets:
+                sheet_rows = list(sheet.iter_rows(values_only=True))
+                parsed = parse_specification_rows(sheet_rows)
+                if any(parsed.values()):
+                    categorized_data = parsed
+                    break
+
+        elif filename.endswith('.xls'):
+            wb = xlrd.open_workbook(file_contents=uploaded_file.read())
+            for s_idx in range(wb.nsheets):
+                sheet = wb.sheet_by_index(s_idx)
+                sheet_rows = [sheet.row_values(r) for r in range(sheet.nrows)]
+                parsed = parse_specification_rows(sheet_rows)
+                if any(parsed.values()):
+                    categorized_data = parsed
+                    break
+
+        elif filename.endswith('.csv'):
+            raw_bytes = uploaded_file.read()
+            try:
+                decoded_file = raw_bytes.decode('utf-8-sig')
+            except UnicodeDecodeError:
+                decoded_file = raw_bytes.decode('cp1251')
+            delimiter = ';' if ';' in decoded_file[:500] else ','
+            rows = list(csv.reader(io.StringIO(decoded_file), delimiter=delimiter))
+            categorized_data = parse_specification_rows(rows)
+
+        else:
+            messages.error(request, 'Поддерживаются только файлы Excel (.xlsx, .xls) или CSV (.csv)')
+            return
+
+        batch_id = uuid.uuid4().hex[:5].upper()
+        file_base_name = os.path.splitext(uploaded_file.name)[0]
+        created_count = 0
+
+        for cat_code, items in categorized_data.items():
+            if not items:
+                continue
+
+            aggregated = {}
+            for item in items:
+                key = (item['name'], item['unit'])
+                aggregated[key] = aggregated.get(key, 0) + item['total_qty']
+
+            final_lines = [
+                f"• {name} — {int(qty) if float(qty).is_integer() else qty} {unit}"
+                for (name, unit), qty in aggregated.items()
+                if qty > 0
+            ]
+            if not final_lines:
+                continue
+
+            cat_title = CATEGORY_LABELS.get(cat_code, "Запчасти, бытовая техника, окна, двери и прочее")
+            
+            # Заполняем поле category, если оно есть в модели PurchaseRequest
+            req_fields = {f.name for f in PurchaseRequest._meta.get_fields()}
+            create_kwargs = {
+                'number': f"ПКИ-{batch_id}-{cat_code.upper()}",
+                'title': f"Спецификация ({file_base_name}): {cat_title}",
+                'description': "\n".join(final_lines),
+                'quantity': len(final_lines),
+                'unit': "поз.",
+                'required_date': timezone.now().date() + timedelta(days=14),
+                'author': request.user if request.user.is_authenticated else None,
+            }
+            if 'category' in req_fields:
+                create_kwargs['category'] = cat_code
+
+            PurchaseRequest.objects.create(**create_kwargs)
+            created_count += 1
+
+        if created_count > 0:
+            messages.success(request, f"Файл обработан! Сформировано заявок по категориям: {created_count}")
+        else:
+            messages.warning(request, "Не удалось распознать товарные строки в файле. Проверьте структуру колонок.")
+    except Exception as e:
+        messages.error(request, f"Ошибка при обработке файла: {e}")
 
 
 def index(request):
-    """Главная страница (дашборд закупок)."""
+    """Главная страница: дашборд + загрузка спецификации и разбивка по категориям."""
+    if request.method == 'POST':
+        uploaded_file = request.FILES.get('spec_file') or request.FILES.get('file')
+        if uploaded_file:
+            _process_uploaded_spec(request, uploaded_file)
+            return redirect('procurement:index')
+
     context = {
         'requests_count': PurchaseRequest.objects.count(),
         'contractors_count': Contractor.objects.count(),
@@ -14,18 +129,295 @@ def index(request):
 
 
 def orders_list(request):
-    """Раздел «Заказы» (заявки на закупку)."""
-    requests = PurchaseRequest.objects.all()
-    return render(request, 'procurement/orders.html', {'requests': requests})
+    """Раздел «Заказы»: загрузка спецификации + список сформированных заявок."""
+    if request.method == 'POST':
+        uploaded_file = request.FILES.get('file') or request.FILES.get('spec_file')
+        if uploaded_file:
+            _process_uploaded_spec(request, uploaded_file)
+            return redirect('procurement:orders')
+
+    requests_qs = PurchaseRequest.objects.all().order_by('-created_at')
+    order_items = []
+    row_index = 1
+
+    for req in requests_qs:
+        if not req.description:
+            continue
+        cat_code = req.number.split('-')[-1].lower() if req.number else 'mgr5'
+        category_label = CATEGORY_LABELS.get(cat_code, req.title)
+
+        for line in req.description.splitlines():
+            clean_line = re.sub(r'^[•\-\*\s]+', '', line).strip()
+            if not clean_line:
+                continue
+            match = re.match(r'^(.*?)\s+[—\-–]\s+([\d.,]+)\s*(.*)$', clean_line)
+            if match:
+                name = match.group(1).strip()
+                qty = f"{match.group(2).strip()} {match.group(3).strip()}".strip()
+            else:
+                name = clean_line
+                qty = ''
+
+            order_items.append({
+                'index': row_index,
+                'name': name,
+                'quantity': qty,
+                'order_number': req.number,
+                'category': category_label,
+                'order_id': req.pk,
+            })
+            row_index += 1
+
+    return render(request, 'procurement/orders.html', {
+        'requests': requests_qs,
+        'order_items': order_items,
+    })
+
+
+def export_order_excel(request, pk):
+    """Формирует и скачивает Excel-файл (.xlsx) с колонками: № п/п, Наименование, Количество, № заказа."""
+    order = get_object_or_404(PurchaseRequest, pk=pk)
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    assert ws is not None
+    ws.title = "Заказ"
+
+    headers = ['№ п/п', 'Наименование', 'Количество', '№ заказа']
+    header_fill = PatternFill(start_color="1F4E78", end_color="1F4E78", fill_type="solid")
+    header_font = Font(bold=True, color="FFFFFF")
+    thin_border = Border(
+        left=Side(style='thin'),
+        right=Side(style='thin'),
+        top=Side(style='thin'),
+        bottom=Side(style='thin'),
+    )
+
+    ws.append(headers)
+    for col_idx in range(1, 5):
+        cell = ws.cell(row=1, column=col_idx)
+        cell.fill = header_fill
+        cell.font = header_font
+        cell.alignment = Alignment(horizontal="center", vertical="center")
+        cell.border = thin_border
+
+    row_num = 1
+    if order.description:
+        for line in order.description.splitlines():
+            clean_line = re.sub(r'^[•\-\*\s]+', '', line).strip()
+            if not clean_line:
+                continue
+            match = re.match(r'^(.*?)\s+[—\-–]\s+([\d.,]+)\s*(.*)$', clean_line)
+            if match:
+                item_name = match.group(1).strip()
+                qty_str = f"{match.group(2).strip()} {match.group(3).strip()}".strip()
+            else:
+                item_name = clean_line
+                qty_str = ''
+
+            ws.append([row_num, item_name, qty_str, order.number])
+            current_row = ws.max_row
+            for col_idx in range(1, 5):
+                c = ws.cell(row=current_row, column=col_idx)
+                c.border = thin_border
+                if col_idx in (1, 3, 4):
+                    c.alignment = Alignment(horizontal="center")
+            row_num += 1
+
+    ws.column_dimensions['A'].width = 10
+    ws.column_dimensions['B'].width = 65
+    ws.column_dimensions['C'].width = 18
+    ws.column_dimensions['D'].width = 22
+
+    response = HttpResponse(
+        content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    )
+    response['Content-Disposition'] = f'attachment; filename="{order.number}.xlsx"'
+    wb.save(response)
+    return response
+
+
+def delete_order(request, pk):
+    """Мгновенное удаление заявки через AJAX/JSON."""
+    if request.method == 'POST':
+        order = PurchaseRequest.objects.filter(pk=pk).first()
+        if order:
+            order.delete()
+            return JsonResponse(
+                {'status': 'ok', 'remaining_count': PurchaseRequest.objects.count()}
+            )
+        return JsonResponse(
+            {'status': 'error', 'message': 'Заявка не найдена'}, status=404
+        )
+    return JsonResponse({'status': 'error'}, status=405)
 
 
 def product_search(request):
-    """Раздел «Поиск» (поиск товаров в браузере и по базе)."""
-    return render(request, 'procurement/search.html')
+    """Раздел «Поиск»."""
+    requests_list = PurchaseRequest.objects.all().order_by('-created_at')
+    parsed_orders = []
+    for req in requests_list:
+        items = []
+        if req.description:
+            for line in req.description.splitlines():
+                clean_name = re.sub(r'^[\*\-\•\s]+', '', line)
+                clean_name = re.sub(r'\s+[\-\—]\s+\d+.*$', '', clean_name).strip()
+                if clean_name:
+                    items.append(clean_name)
+        cat_code = req.number.split('-')[-1].lower() if req.number else 'cat5'
+        parsed_orders.append({
+            'id': req.pk,
+            'number': req.number,
+            'title': req.title,
+            'category': CATEGORY_LABELS.get(cat_code, req.title),
+            'items': items,
+        })
+
+    query = request.GET.get('q', '').strip()
+    return render(request, 'procurement/search.html', {
+        'parsed_orders': parsed_orders,
+        'query': query,
+        'results': [],
+        'error': None,
+    })
+
 
 
 def price_analysis(request):
     """Раздел «Анализ» (конкурентный лист и анализ цен)."""
     analyses = PriceAnalysis.objects.select_related('purchase_request', 'selected_proposal').all()
     return render(request, 'procurement/analysis.html', {'analyses': analyses})
+
+
+def product_list(request):
+    query = request.GET.get("q", "").strip()
+    products = Product.objects.select_related("contractor").all()
+    if query:
+        products = products.filter(name__icontains=query)
+    return render(request, "procurement/products.html", {
+        "products": products,
+        "query": query,
+    })
+
+
+def product_create(request):
+    contractors = Contractor.objects.all().order_by("name")
+    if request.method == "POST":
+        name = request.POST.get("name", "").strip()
+        unit = request.POST.get("unit", "шт").strip() or "шт"
+        category = request.POST.get("category", "").strip()
+        description = request.POST.get("description", "").strip()
+        manufacturer = request.POST.get("manufacturer", "").strip()
+        country = request.POST.get("country", "").strip()
+        price_raw = request.POST.get("last_purchase_price", "").replace(",", ".").strip()
+        contractor_id = request.POST.get("contractor", "").strip()
+        new_contractor_name = request.POST.get("new_contractor", "").strip()
+
+        if not name:
+            messages.error(request, "Укажите наименование товара.")
+            return render(request, "procurement/product_form.html", {"contractors": contractors})
+
+        if Product.objects.filter(name__iexact=name).exists():
+            messages.warning(request, f"Товар «{name}» уже есть в справочнике.")
+            return render(request, "procurement/product_form.html", {"contractors": contractors})
+
+        last_price = None
+        if price_raw:
+            try:
+                last_price = Decimal(price_raw)
+            except InvalidOperation:
+                messages.error(request, "Некорректный формат цены. Введите число, например: 1500.50")
+                return render(request, "procurement/product_form.html", {"contractors": contractors})
+
+        contractor_obj = None
+        if new_contractor_name:
+            contractor_obj, _ = Contractor.objects.get_or_create(name=new_contractor_name)
+        elif contractor_id:
+            contractor_obj = Contractor.objects.filter(pk=contractor_id).first()
+
+        product = Product.objects.create(
+            name=name,
+            unit=unit,
+            category=category,
+            description=description,
+            last_purchase_price=last_price,
+            manufacturer=manufacturer,
+            country=country,
+            contractor=contractor_obj,
+        )
+        messages.success(request, f"Товар «{product.name}» успешно добавлен!")
+        return redirect("procurement:product_list")
+
+    return render(request, "procurement/product_form.html", {"contractors": contractors})
+
+
+def product_detail(request, pk):
+    product = get_object_or_404(Product.objects.select_related("contractor"), pk=pk)
+    return render(request, "procurement/product_detail.html", {"product": product})
+
+
+def product_edit(request, pk):
+    product = get_object_or_404(Product, pk=pk)
+    contractors = Contractor.objects.all().order_by("name")
+    if request.method == "POST":
+        name = request.POST.get("name", "").strip()
+        unit = request.POST.get("unit", "шт").strip() or "шт"
+        category = request.POST.get("category", "").strip()
+        description = request.POST.get("description", "").strip()
+        manufacturer = request.POST.get("manufacturer", "").strip()
+        country = request.POST.get("country", "").strip()
+        price_raw = request.POST.get("last_purchase_price", "").replace(",", ".").strip()
+        contractor_id = request.POST.get("contractor", "").strip()
+        new_contractor_name = request.POST.get("new_contractor", "").strip()
+
+        if not name:
+            messages.error(request, "Укажите наименование товара.")
+            return render(request, "procurement/product_form.html", {"product": product, "contractors": contractors})
+
+        if Product.objects.filter(name__iexact=name).exclude(pk=product.pk).exists():
+            messages.warning(request, f"Другой товар с названием «{name}» уже существует.")
+            return render(request, "procurement/product_form.html", {"product": product, "contractors": contractors})
+
+        last_price = None
+        if price_raw:
+            try:
+                last_price = Decimal(price_raw)
+            except InvalidOperation:
+                messages.error(request, "Некорректный формат цены. Введите число, например: 1500.50")
+                return render(request, "procurement/product_form.html", {"product": product, "contractors": contractors})
+
+        contractor_obj = None
+        if new_contractor_name:
+            contractor_obj, _ = Contractor.objects.get_or_create(name=new_contractor_name)
+        elif contractor_id:
+            contractor_obj = Contractor.objects.filter(pk=contractor_id).first()
+
+        product.name = name
+        product.unit = unit
+        product.category = category
+        product.description = description
+        product.last_purchase_price = last_price
+        product.manufacturer = manufacturer
+        product.country = country
+        product.contractor = contractor_obj
+        product.save()
+
+        messages.success(request, "Изменения в карточке товара сохранены!")
+        return redirect("procurement:product_detail", pk=product.pk)
+
+    return render(request, "procurement/product_form.html", {"product": product, "contractors": contractors})
+
+
+def product_delete(request, pk):
+    product = get_object_or_404(Product, pk=pk)
+    if request.method == "POST":
+        product_name = product.name
+        product.delete()
+        messages.success(request, f"Товар «{product_name}» удалён из справочника.")
+        return redirect("procurement:product_list")
+    return redirect("procurement:product_detail", pk=pk)
+
+
+
+
+
 
