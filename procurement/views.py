@@ -349,13 +349,6 @@ def _import_products_from_file(uploaded_file):
             decoded = raw_bytes.decode('cp1251')
         delimiter = ';' if ';' in decoded[:500] else ','
         rows = list(csv.reader(io.StringIO(decoded), delimiter=delimiter))
-    else:
-        messages.error(request, "Поддерживаются только файлы Excel (.xlsx, .xls) или CSV.")
-        return
-
-    if not rows:
-        messages.warning(request, "Загруженный файл пуст.")
-        return
 
     # 1. Пробуем разобрать файл тем же парсером, что используется для заказов
     parsed_spec = parse_specification_rows(rows)
@@ -411,10 +404,6 @@ def _import_products_from_file(uploaded_file):
                 'unit': unit,
             })
 
-    if not extracted_items:
-        messages.warning(request, "Не удалось найти товарные позиции в файле.")
-        return
-
     # Загружаем уже существующие названия из базы (в нижнем регистре), чтобы не создавать дубли
     existing_names = {
         re.sub(r'\s+', ' ', n).strip().lower()
@@ -450,7 +439,8 @@ def product_create(request):
     if request.method == "POST":
         if request.FILES.get("products_file"):
             try:
-                _import_products_from_file(request, request.FILES["products_file"])
+                _import_products_from_file(request.FILES["products_file"])
+
             except Exception as e:
                 messages.error(request, f"Ошибка при обработке файла: {e}")
             return redirect("procurement:product_list")
