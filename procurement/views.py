@@ -13,6 +13,11 @@ from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from django.contrib.auth import login, logout
+from django.contrib.auth.forms import AuthenticationForm, UserCreationForm
+from django.contrib.auth.decorators import login_required
+
+
 
 from .models import (
     CommercialProposal,
@@ -111,6 +116,7 @@ def _process_uploaded_spec(request, uploaded_file):
         messages.error(request, f"Ошибка при обработке файла: {e}")
 
 
+@login_required
 def index(request):
     """Главная страница: дашборд + загрузка спецификации и разбивка по категориям."""
     if request.method == 'POST':
@@ -118,6 +124,8 @@ def index(request):
         if uploaded_file:
             _process_uploaded_spec(request, uploaded_file)
             return redirect('procurement:index')
+    ...
+
 
     context = {
         'requests_count': PurchaseRequest.objects.count(),
@@ -128,6 +136,7 @@ def index(request):
     return render(request, 'procurement/index.html', context)
 
 
+@login_required
 def orders_list(request):
     """Раздел «Заказы»: загрузка спецификации + список сформированных заявок."""
     if request.method == 'POST':
@@ -174,6 +183,7 @@ def orders_list(request):
     })
 
 
+@login_required
 def export_order_excel(request, pk):
     """Формирует и скачивает Excel-файл (.xlsx) с колонками: № п/п, Наименование, Количество, № заказа."""
     order = get_object_or_404(PurchaseRequest, pk=pk)
@@ -236,6 +246,7 @@ def export_order_excel(request, pk):
     return response
 
 
+@login_required
 def delete_order(request, pk):
     """Мгновенное удаление заявки через AJAX/JSON."""
     if request.method == 'POST':
@@ -251,6 +262,7 @@ def delete_order(request, pk):
     return JsonResponse({'status': 'error'}, status=405)
 
 
+@login_required
 def product_search(request):
     """Раздел «Поиск»."""
     requests_list = PurchaseRequest.objects.all().order_by('-created_at')
@@ -281,13 +293,14 @@ def product_search(request):
     })
 
 
-
+@login_required
 def price_analysis(request):
     """Раздел «Анализ» (конкурентный лист и анализ цен)."""
     analyses = PriceAnalysis.objects.select_related('purchase_request', 'selected_proposal').all()
     return render(request, 'procurement/analysis.html', {'analyses': analyses})
 
 
+@login_required
 def product_list(request):
     query = request.GET.get("q", "").strip()
     products = Product.objects.select_related("contractor").all()
@@ -299,6 +312,7 @@ def product_list(request):
     })
 
 
+@login_required
 def product_create(request):
     contractors = Contractor.objects.all().order_by("name")
     if request.method == "POST":
@@ -350,11 +364,13 @@ def product_create(request):
     return render(request, "procurement/product_form.html", {"contractors": contractors})
 
 
+@login_required
 def product_detail(request, pk):
     product = get_object_or_404(Product.objects.select_related("contractor"), pk=pk)
     return render(request, "procurement/product_detail.html", {"product": product})
 
 
+@login_required
 def product_edit(request, pk):
     product = get_object_or_404(Product, pk=pk)
     contractors = Contractor.objects.all().order_by("name")
@@ -407,6 +423,7 @@ def product_edit(request, pk):
     return render(request, "procurement/product_form.html", {"product": product, "contractors": contractors})
 
 
+@login_required
 def product_delete(request, pk):
     product = get_object_or_404(Product, pk=pk)
     if request.method == "POST":
@@ -415,6 +432,51 @@ def product_delete(request, pk):
         messages.success(request, f"Товар «{product_name}» удалён из справочника.")
         return redirect("procurement:product_list")
     return redirect("procurement:product_detail", pk=pk)
+
+
+def user_login(request):
+    """Страница входа пользователя."""
+    if request.user.is_authenticated:
+        return redirect('procurement:index')
+
+    if request.method == 'POST':
+        form = AuthenticationForm(request, data=request.POST)
+        if form.is_valid():
+            user = form.get_user()
+            login(request, user)
+            messages.success(request, f"Добро пожаловать, {user.username}!")
+            return redirect(request.GET.get('next') or 'procurement:index')
+    else:
+        form = AuthenticationForm()
+
+    return render(request, 'procurement/login.html', {'form': form})
+
+
+def user_register(request):
+    """Страница регистрации нового пользователя."""
+    if request.user.is_authenticated:
+        return redirect('procurement:index')
+
+    if request.method == 'POST':
+        form = UserCreationForm(request.POST)
+        if form.is_valid():
+            user = form.save()
+            login(request, user)
+            messages.success(request, f"Аккаунт {user.username} успешно создан!")
+            return redirect('procurement:index')
+    else:
+        form = UserCreationForm()
+
+    return render(request, 'procurement/register.html', {'form': form})
+
+
+def user_logout(request):
+    """Выход из аккаунта."""
+    if request.method == 'POST':
+        logout(request)
+        messages.info(request, "Вы вышли из системы.")
+    return redirect('procurement:index')
+
 
 
 

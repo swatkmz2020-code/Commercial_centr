@@ -8,6 +8,17 @@ from .models import (
 )
 
 
+def only_mikhail_admin_access(request):
+    return (
+        request.user.is_active
+        and request.user.is_superuser
+        and request.user.username == 'Mikhail'
+    )
+
+
+admin.site.has_permission = only_mikhail_admin_access
+
+
 @admin.register(Contractor)
 class ContractorAdmin(admin.ModelAdmin):
     list_display = ("name", "inn", "supplier_type", "contact_person", "phone")
