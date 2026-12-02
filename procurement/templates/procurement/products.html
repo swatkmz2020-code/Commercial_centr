@@ -1,0 +1,69 @@
+{% extends "procurement/base.html" %}
+{% load bootstrap_icons %}
+
+{% block content %}
+<div class="container py-4">
+    {% if messages %}
+        {% for message in messages %}
+            <div class="alert alert-{{ message.tags|default:'info' }} alert-dismissible fade show" role="alert">
+                {{ message }}
+                <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+            </div>
+        {% endfor %}
+    {% endif %}
+
+    <h2 class="text-light mb-1">Все товары (Номенклатура МТР)</h2>
+    <p class="text-secondary mb-4">Нажмите на наименование позиции, чтобы открыть описание и поставщика</p>
+
+    <!-- Поиск и кнопка перехода на страницу добавления товара -->
+    <div class="d-flex gap-2 mb-4">
+        <form method="get" class="d-flex gap-2 flex-grow-1">
+            <input type="text" name="q" value="{{ query }}" class="form-control bg-dark text-light border-secondary"
+                placeholder="Поиск по наименованию или артикулу...">
+            <button type="submit" class="btn btn-info text-dark fw-semibold px-4 text-nowrap">
+                {% bs_icon 'search' %} Найти
+            </button>
+            {% if query %}
+                <a href="{% url 'procurement:product_list' %}" class="btn btn-outline-secondary text-nowrap">Сбросить</a>
+            {% endif %}
+        </form>
+
+        <a href="{% url 'procurement:product_create' %}" class="btn btn-success fw-semibold px-4 text-nowrap d-flex align-items-center gap-2">
+            {% bs_icon 'plus-lg' %} Добавить товар
+        </a>
+    </div>
+    
+        <!-- Таблица товаров -->
+    <div class="table-responsive">
+        <table class="table table-dark table-hover align-middle border-secondary">
+            <thead>
+                <tr>
+                    <th style="width: 55px;">№</th>
+                    <th>Наименование товара</th>
+                    <th>Категория</th>
+                    <th style="width: 90px;">Ед. изм.</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for product in products %}
+                <tr>
+                    <td class="text-secondary">{{ forloop.counter }}</td>
+                    <td>
+                        <a href="{% url 'procurement:product_detail' product.pk %}" class="text-info text-decoration-none fw-medium">
+                            {{ product.name }}
+                        </a>
+                    </td>
+                    <td class="text-secondary">{{ product.category|default:"—" }}</td>
+                    <td>{{ product.unit }}</td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="4" class="text-center text-secondary py-4">Товары не найдены</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+{% endblock %}
+

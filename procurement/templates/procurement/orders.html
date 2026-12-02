@@ -1,0 +1,167 @@
+{% extends 'procurement/base.html' %}
+
+{% block content %}
+<div class="container py-4">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h2 class="mb-1">Заявки на закупку</h2>
+            <p class="text-secondary mb-0">Загрузка сводных спецификаций ПКИ и автоматическая разбивка по профилям</p>
+        </div>
+        <a href="/admin/procurement/purchaserequest/add/" class="btn btn-outline-info">
+            + Создать вручную
+        </a>
+    </div>
+
+    <!-- Сообщения об успехе или ошибке при загрузке файла -->
+    {% if messages %}
+        {% for message in messages %}
+            <div class="alert alert-{% if message.tags == 'error' %}danger{% else %}{{ message.tags }}{% endif %} alert-dismissible fade show" role="alert">
+                {{ message }}
+                <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+            </div>
+        {% endfor %}
+    {% endif %}
+
+    <!-- Карточка загрузки спецификации -->
+    <div class="card bg-dark border-info mb-4 shadow-sm">
+        <div class="card-body">
+            <h5 class="card-title text-info mb-3">Автоматическая разбивка спецификации (ПКИ)</h5>
+                <form method="post" enctype="multipart/form-data">
+                    {% csrf_token %}                   
+                    <div class="d-flex align-items-center gap-3">
+                        <div class="flex-grow-1" style="max-width: 650px;">
+                            <input type="file" name="file" class="form-control bg-dark text-light border-secondary" accept=".xls,.xlsx,.csv" required>
+                        </div>
+                        <!-- Короткая кнопка строго по ширине текста, на одном уровне с полем -->
+                        <button type="submit" class="btn btn-info text-dark fw-semibold px-4 text-nowrap">
+                            Загрузить и разбить заявку
+                        </button>
+                    </div>
+                    <!-- Подсказка вынесена ниже, чтобы не сбивать выравнивание кнопки -->
+                    <div class="form-text text-secondary mt-2">
+                        Загрузите файл спецификации в формате Excel (.xls, .xlsx) или CSV.
+                    </div>
+                </form>
+        </div>
+    </div>
+
+    <!-- Список сформированных заявок -->
+    <div class="card bg-dark border-secondary">
+        <div class="card-header border-secondary d-flex justify-content-between align-items-center">
+            <span class="fw-semibold">Сформированные заявки (<span id="orders-count">{{ requests.count }}</span>)</span>
+        </div>
+        <div class="table-responsive">
+            <!-- Строка 52: фиксируем сетку таблицы -->
+            <table class="table table-dark table-hover align-middle mb-0 w-100" style="table-layout: fixed;">
+                <thead>
+                    <tr>
+                        <th style="width: 90px;">№ заявки</th>
+                        <th style="width: 130px;">Категория</th>
+                        <th style="width: auto;">Наименование</th>
+                        <th style="width: 70px;">Объем</th>
+                        <th style="width: 125px;">Метод закупки</th>
+                        <th style="width: 125px;">Срок поставки</th>
+                        <th style="width: 90px;">Статус</th>
+                        <th style="width: 160px;">Действия</th> <!-- Увеличили с 140px до 175px -->
+                    </tr>
+                </thead>
+                <tbody id="orders-tbody">
+                    {% for req in requests %}
+                    <tr>
+                        <td class="fw-bold text-info">{{ req.number }}</td>
+                        <!-- Строка 71: разрешаем перенос текста внутри бейджа -->
+                        <td>
+                            <span class="badge bg-secondary text-wrap text-start lh-sm">
+                                {{ req.get_category_display }}
+                            </span>
+                        </td>
+                        <td>
+                            <div>{{ req.title }}</div>
+                            {% if req.description %}
+                            <details class="mt-1">
+                                <summary class="text-info small" style="cursor: pointer;">Показать состав позиции ({{ req.quantity|floatformat:0 }} {{ req.unit }})</summary>
+                                <pre class="bg-black text-light p-2 mt-2 rounded small border border-secondary" style="white-space: pre-wrap; max-height: 250px; overflow-y: auto;">{{ req.description }}</pre>
+                            </details>
+                            {% endif %}
+                        </td>
+                        <td>{{ req.quantity|floatformat:0 }} {{ req.unit }}</td>
+                        <td class="small">{{ req.get_procurement_method_display }}</td>
+                        <td>{{ req.required_date|date:"d.m.Y" }}</td>
+                        <td>
+                            <span class="badge bg-primary">{{ req.get_status_display }}</span>
+                        </td>
+                        <td class="text-end text-nowrap">
+                            <a href="{% url 'procurement:export_order_excel' req.pk %}"
+                            class="btn btn-sm btn-outline-success me-1"
+                            title="Скачать Excel для менеджера">
+                                Excel ⬇
+                            </a>
+                            <button type="button"
+                                    class="btn btn-sm btn-outline-danger delete-order-btn"
+                                    data-url="{% url 'procurement:delete_order' req.pk %}"
+                                    title="Удалить заявку">
+                                Удалить
+                            </button>
+                        </td>
+
+                    </tr>
+                    {% empty %}
+                    <tr>
+                        <td colspan="8" class="text-center py-4 text-secondary">
+                            Заявок пока нет. Загрузите файл спецификации выше или добавьте заявку вручную.
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- Скрипт мгновенного удаления заявки без перезагрузки страницы -->
+<script>
+document.addEventListener('click', async function (event) {
+    const btn = event.target.closest('.delete-order-btn');
+    if (!btn) return;
+
+    const url = btn.dataset.url;
+    const row = btn.closest('tr');
+    const csrfInput = document.querySelector('[name=csrfmiddlewaretoken]');
+    const csrfToken = csrfInput ? csrfInput.value : '';
+
+    try {
+        const response = await fetch(url, {
+            method: 'POST',
+            headers: {
+                'X-CSRFToken': csrfToken,
+                'X-Requested-With': 'XMLHttpRequest'
+            }
+        });
+
+        if (response.ok) {
+            const data = await response.json();
+            row.remove();
+
+            const countEl = document.getElementById('orders-count');
+            if (countEl) {
+                countEl.textContent = data.remaining_count;
+            }
+
+            const tbody = document.getElementById('orders-tbody');
+            if (tbody && data.remaining_count === 0) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="8" class="text-center py-4 text-secondary">
+                            Заявок пока нет. Загрузите файл спецификации выше или добавьте заявку вручную.
+                        </td>
+                    </tr>
+                `;
+            }
+        }
+    } catch (error) {
+        console.error('Ошибка при удалении:', error);
+    }
+});
+</script>
+{% endblock %}
+

@@ -9,6 +9,8 @@
     <title>{% block title %}ИС «Коммерческий центр»{% endblock %}</title>
     {% bootstrap_css %}
     <link rel="stylesheet" href="{% static 'procurement/css/style.css' %}">
+    <link rel="icon" type="image/x-icon" href="{% static 'procurement/img/favicon.ico' %}">
+
 </head>
     <body class="d-flex flex-column min-vh-100 bg-commercial">
 
@@ -38,6 +40,13 @@
                         </a>
                     </li>
                     <li class="nav-item">
+                        <a class="nav-link {% if request.resolver_match.url_name == 'product_list' or request.resolver_match.url_name == 'product_detail' %}active fw-semibold{% endif %}"
+                        href="{% url 'procurement:product_list' %}">
+                            {% bs_icon 'box-seam' %} Справочник номенклатуры
+                        </a>
+                    </li>
+
+                    <li class="nav-item">
                         <a class="nav-link {% if request.resolver_match.url_name == 'search' %}active fw-semibold{% endif %}" 
                         href="{% url 'procurement:search' %}">
                             {% bs_icon 'search' %} Поиск
@@ -62,7 +71,6 @@
 
     <!-- Основной контент -->
     <main class="container flex-grow-1">
-        {% bootstrap_messages %}
         {% block content %}{% endblock %}
     </main>
 
