@@ -4,7 +4,7 @@ from .models import (
     PurchaseRequest,
     CommercialProposal,
     PriceAnalysis,
-    BrowserProductSearch,
+    BrowserProductSearch, Order, Negotiation, Product,
 )
 
 
@@ -35,7 +35,7 @@ class PurchaseRequestAdmin(admin.ModelAdmin):
 
 @admin.register(CommercialProposal)
 class CommercialProposalAdmin(admin.ModelAdmin):
-    list_display = ("purchase_request", "contractor", "price_per_unit", "total_price", "delivery_days", "is_selected")
+    list_display = ("purchase_request", "contractor", "price_per_unit", "total_price", "discount_amount", "transport_cost", "landed_cost", "delivery_days", "is_selected")
     list_filter = ("is_selected", "vat_included")
 
 
@@ -49,3 +49,20 @@ class BrowserProductSearchAdmin(admin.ModelAdmin):
     list_display = ("query_text", "found_title", "seller_name", "found_price", "in_stock", "searched_at")
     search_fields = ("query_text", "found_title", "seller_name")
 
+
+
+@admin.register(Order)
+class OrderAdmin(admin.ModelAdmin):
+    list_display = ("number", "title", "manager", "required_date")
+    search_fields = ("number", "title")
+
+
+@admin.register(Negotiation)
+class NegotiationAdmin(admin.ModelAdmin):
+    list_display = ("proposal", "author", "created_at")
+
+
+@admin.register(Product)
+class ProductAdmin(admin.ModelAdmin):
+    search_fields = ("name",)
+    filter_horizontal = ("suppliers",)

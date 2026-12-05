@@ -297,9 +297,31 @@ def product_search(request):
 @login_required
 def price_analysis(request):
     """Раздел «Анализ» (конкурентный лист и анализ цен)."""
-    analyses = PriceAnalysis.objects.select_related('purchase_request', 'selected_proposal').all()
-    return render(request, 'procurement/analysis.html', {'analyses': analyses})
 
+    analyses = PriceAnalysis.objects.select_related(
+        'purchase_request',
+        'selected_proposal'
+    ).prefetch_related(
+        'purchase_request__proposals__contractor'
+    ).all()
+
+    for analysis in analyses:
+        proposals = getattr(analysis.purchase_request, 'proposals')
+
+    setattr(
+        analysis,
+        'sorted_proposals',
+        sorted(
+            proposals.all(),
+            key=lambda proposal: proposal.landed_cost
+        )
+    )
+
+    return render(
+        request,
+        'procurement/analysis.html',
+        {'analyses': analyses}
+    )
 
 @login_required
 def product_list(request):
@@ -308,7 +330,11 @@ def product_list(request):
         return redirect("procurement:product_list")
 
     query = request.GET.get("q", "").strip()
-    products_qs = Product.objects.only("id", "name", "unit", "category").order_by("name")
+
+    products_qs = Product.objects.only(
+        "id", "name", "unit", "category"
+    ).order_by("name")
+
     if query:
         products_qs = products_qs.filter(name__icontains=query)
 
@@ -319,7 +345,6 @@ def product_list(request):
         "products": page_obj,
         "query": query,
     })
-
 
 
 def _import_products_from_file(uploaded_file):

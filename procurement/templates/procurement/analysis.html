@@ -1,5 +1,144 @@
+
 {% extends 'procurement/base.html' %}
 
 {% block content %}
-    <h2>Анализ</h2>
+<div class="container-fluid mt-4">
+
+    <h2 class="mb-4">
+        <i class="bi bi-graph-up"></i>
+        Анализ коммерческих предложений
+    </h2>
+
+    {% for analysis in analyses %}
+
+    <div class="card bg-dark text-light border-secondary mb-4">
+
+        <div class="card-header border-secondary">
+            <h5 class="mb-0 text-info">
+                {{ analysis.purchase_request }}
+            </h5>
+        </div>
+
+        <div class="card-body">
+
+            <div class="row g-3 mb-4">
+
+                <div class="col-md-4">
+                    <div class="card bg-dark border-success h-100">
+                        <div class="card-body">
+                            <small class="text-secondary">
+                                Минимальная стоимость
+                            </small>
+                            <h3 class="text-success mt-2">
+                                {{ analysis.min_price|floatformat:2 }} ₽
+                            </h3>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-md-4">
+                    <div class="card bg-dark border-info h-100">
+                        <div class="card-body">
+                            <small class="text-secondary">
+                                Средняя стоимость
+                            </small>
+                            <h3 class="text-info mt-2">
+                                {{ analysis.avg_price|floatformat:2 }} ₽
+                            </h3>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-md-4">
+                    <div class="card bg-dark border-danger h-100">
+                        <div class="card-body">
+                            <small class="text-secondary">
+                                Максимальная стоимость
+                            </small>
+                            <h3 class="text-danger mt-2">
+                                {{ analysis.max_price|floatformat:2 }} ₽
+                            </h3>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+            <h5 class="mb-3">Конкурентный лист</h5>
+
+            <div class="table-responsive mb-4">
+                <table class="table table-dark table-hover table-bordered align-middle">
+                    <thead>
+                        <tr>
+                            <th>№</th>
+                            <th>Поставщик</th>
+                            <th>Цена за ед., ₽</th>
+                            <th>Стоимость, ₽</th>
+                            <th>Скидка, ₽</th>
+                            <th>ТЗР, ₽</th>
+                            <th>Полная стоимость закупки, ₽</th>
+                            <th>Срок поставки, дней</th>
+                            <th>Статус</th>
+                        </tr>
+                    </thead>
+
+                    <tbody>
+                        {% for proposal in analysis.sorted_proposals %}
+                            <tr {% if proposal.is_selected %}class="table-success"{% endif %}>
+                                <td>{{ forloop.counter }}</td>
+                                <td>{{ proposal.contractor.name }}</td>
+                                <td>{{ proposal.price_per_unit|floatformat:2 }}</td>
+                                <td>{{ proposal.total_price|floatformat:2 }}</td>
+                                <td>{{ proposal.discount_amount|floatformat:2 }}</td>
+                                <td>{{ proposal.transport_cost|floatformat:2 }}</td>
+                                <td>
+                                    <strong>
+                                        {{ proposal.landed_cost|floatformat:2 }}
+                                    </strong>
+                                </td>
+                                <td>{{ proposal.delivery_days }}</td>
+                                <td>
+                                    {% if proposal.is_selected %}
+                                        <span class="badge bg-success">
+                                            Победитель
+                                        </span>
+                                    {% else %}
+                                        <span class="text-secondary">—</span>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                        {% empty %}
+                            <tr>
+                                <td colspan="9" class="text-center">
+                                    Коммерческие предложения отсутствуют
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <h5>Выбранное коммерческое предложение</h5>
+
+            {% if analysis.selected_proposal %}
+                <p class="text-success">
+                    <i class="bi bi-check-circle-fill"></i>
+                    {{ analysis.selected_proposal }}
+                </p>
+            {% else %}
+                <p class="text-warning">
+                    Поставщик пока не выбран.
+                </p>
+            {% endif %}
+
+        </div>
+    </div>
+
+    {% empty %}
+
+    <div class="alert alert-info">
+        Анализы цен пока не сформированы.
+    </div>
+
+    {% endfor %}
+
+</div>
 {% endblock %}
